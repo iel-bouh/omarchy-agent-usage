@@ -21,16 +21,6 @@ An Omarchy shell bar widget and keyboard-driven panel showing **daily** and **we
 omarchy plugin add https://github.com/iel-bouh/omarchy-agent-usage.git --enable
 ```
 
-To pin to a specific release tag:
-
-```bash
-git clone --branch v1.0.1 --depth 1 https://github.com/iel-bouh/omarchy-agent-usage.git \
-  ~/.config/omarchy/plugins/io.github.iel-bouh.agent-usage
-omarchy plugin validate ~/.config/omarchy/plugins/io.github.iel-bouh.agent-usage
-omarchy-shell shell rescanPlugins
-omarchy plugin enable io.github.iel-bouh.agent-usage --section right
-```
-
 ## Removal
 
 ```bash
@@ -93,6 +83,7 @@ Because Omarchy shell plugins run inside the long-lived `omarchy-shell` process,
   2. `/proc/<pid>/{comm,cmdline}` for processes owned by the current UID (matching known agent binary names only; never emits command arguments).
   3. Optionally (`includeT3Data: true`, disableable via `omarchy bar set`), read-only `provider` status in `~/.t3/userdata/statev2.sqlite` and numeric token counts in `~/.t3/userdata/providers/antigravity/*/antigravity-acp/brain/*/.system_generated/logs/transcript.jsonl`. Never reads credentials, tokens, email addresses, or prompt/message content.
 - **No shell interpolation:** All subprocess calls use fixed argv arrays (`python3 -I -B ...` and `omarchy-agent-usage-update --limits-only` on explicit user refresh).
+- **Bounded resource usage:** Caps scanned usage files, aggregate JSON and transcript bytes, and retained agent records up front before parsing and keeping data in memory.
 - **UI safety:** Every `Text` element explicitly sets `textFormat: Text.PlainText`, all shared tooltip/label sinks pass through `Model.plainText()`, symlinks are rejected, and all input sizes, counts, and numeric values are bounded.
 
 ## License

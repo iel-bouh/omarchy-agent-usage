@@ -194,6 +194,109 @@ class CollectUsageTests(unittest.TestCase):
         self.assertEqual(ag["todayPrompts"], 0)
         self.assertEqual(ag["dailyLimit"]["percent"], 1.0)
 
+    def test_bounds_usage_files_and_retained_agents_while_prioritizing_running(self) -> None:
+        now = datetime(2026, 12, 5, 18, 0, 0).astimezone()
+        today = now.date().isoformat()
+        for idx in range(20):
+            aid = f"agent{idx:02d}"
+            (self.usage_dir / f"{aid}.json").write_text(
+                json.dumps({
+                    "id": aid,
+                    "name": f"Agent {idx:02d}",
+                    "ready": True,
+                    "todayTotalTokens": (idx + 1) * 1000,
+                    "recentDays": [{"date": today, "messageCount": (idx + 1) * 1000}],
+                }),
+                encoding="utf-8",
+            )
+        # Running agent sorts last alphabetically ("zz_claude" -> actually use "claude" and pad others?
+        # Use "vibe" which sorts after "agent00".."agent19" to verify priority selection).
+        (self.usage_dir / "vibe.json").write_text(
+            json.dumps({
+                "id": "vibe",
+                "name": "Mistral Vibe",
+                "ready": True,
+                "todayTotalTokens": 500,
+                "recentDays": [{"date": today, "messageCount": 500}],
+            }),
+            encoding="utf-8",
+        )
+        self._add_proc(44444, ["vibe"], "vibe")
+
+        out = collect_usage.collect(
+            self.usage_dir,
+            self.t3_dir,
+            self.proc_dir,
+            now_dt=now,
+            max_usage_files=8,
+            max_agents=5,
+        )
+        self.assertEqual(len(out["agents"]), 5)
+        self.assertEqual(out["activeCount"], 5)
+        self.assertEqual(out["runningCount"], 1)
+        self.assertEqual(out["agents"][0]["id"], "vibe")
+        self.assertTrue(out["agents"][0]["running"])
+
+    def test_bounds_total_json_bytes_across_usage_files(self) -> None:
+        now = datetime(2026, 12, 5, 18, 0, 0).astimezone()
+        today = now.date().isoformat()
+        padding = "x" * 1200
+        for idx in range(10):
+            aid = f"a{idx:02d}"
+            (self.usage_dir / f"{aid}.json").write_text(
+                json.dumps({
+                    "id": aid,
+                    "name": f"Agent {idx}",
+                    "ready": True,
+                    "todayTotalTokens": 1000,
+                    "recentDays": [{"date": today, "messageCount": 1000}],
+                    "extra": padding,
+                }),
+                encoding="utf-8",
+            )
+
+        # Each file is ~1.3 KB, so a 3 KB aggregate budget must allow at most 2 files.
+        out = collect_usage.collect(
+            self.usage_dir,
+            self.t3_dir,
+            self.proc_dir,
+            now_dt=now,
+            max_total_json_bytes=3000,
+        )
+        self.assertLessEqual(len(out["agents"]), 2)
+        self.assertGreaterEqual(len(out["agents"]), 1)
+
+    def test_bounds_total_transcript_bytes(self) -> None:
+        now = datetime(2026, 12, 5, 18, 0, 0).astimezone()
+        today_iso = now.isoformat()
+        for idx in range(4):
+            log_dir = (
+                self.t3_dir
+                / "providers"
+                / "antigravity"
+                / "hash1"
+                / "antigravity-acp"
+                / "brain"
+                / f"sess{idx}"
+                / ".system_generated"
+                / "logs"
+            )
+            log_dir.mkdir(parents=True)
+            payload = json.dumps({
+                "source": "MODEL",
+                "model": "gemini-4",
+                "created_at": today_iso,
+                "input_tokens": 1000,
+                "output_tokens": 0,
+                "note": "z" * 400,
+            })
+            (log_dir / "transcript.jsonl").write_text(payload + "\n", encoding="utf-8")
+
+        # Each transcript is ~520 bytes; an 1100-byte total cap permits at most 2 transcripts.
+        stats = collect_usage.scan_t3_antigravity_usage(self.t3_dir, now.date(), max_total_bytes=1100)
+        self.assertLessEqual(stats["todayTokens"], 2000)
+        self.assertGreaterEqual(stats["todayTokens"], 1000)
+
 
 class SecurityHygieneTests(unittest.TestCase):
     def test_every_qml_text_uses_plain_text_format(self) -> None:

@@ -5,6 +5,7 @@ Read-only local telemetry:
   - Reads Omarchy agent usage JSON records under ~/.local/state/omarchy/agents/usage/
   - Scans /proc/<pid>/{comm,cmdline} owned by the current UID (matches known binary names only)
   - Optionally reads T3 Code run status and Antigravity ACP numeric token counts under ~/.t3/userdata
+  - Enforces strict per-file, aggregate byte, file-count, and record-count budgets
   - Makes zero network requests, writes no files, and emits no credentials or email addresses.
 """
 
@@ -24,10 +25,17 @@ from typing import Any
 
 
 MAX_JSON_BYTES = 2 * 1024 * 1024
-MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024
-MAX_TRANSCRIPT_FILES = 100
+MAX_TOTAL_JSON_BYTES = 8 * 1024 * 1024
+MAX_USAGE_FILES = 64
+MAX_USAGE_DIR_ENTRIES = 256
+MAX_TRANSCRIPT_BYTES = 16 * 1024 * 1024
+MAX_TOTAL_TRANSCRIPT_BYTES = 48 * 1024 * 1024
+MAX_TRANSCRIPT_FILES = 64
+MAX_PROC_CMDLINE_BYTES = 4096
 MAX_AGENTS = 32
 MAX_MODELS_PER_AGENT = 6
+MAX_MODEL_ENTRIES_SCANNED = 128
+MAX_LIMIT_ENTRIES_SCANNED = 32
 MAX_RECENT_DAYS = 7
 
 # Process argv[0] / script names mapped to canonical Omarchy agent IDs.
@@ -217,19 +225,27 @@ def recent_local_dates(today_date: date, count: int = MAX_RECENT_DAYS) -> list[s
     return [(today_date - timedelta(days=offset)).isoformat() for offset in range(count - 1, -1, -1)]
 
 
-def read_bounded_json(path: Path, max_bytes: int = MAX_JSON_BYTES) -> dict[str, Any] | None:
-    """Read a JSON object up to max_bytes, rejecting symlinks."""
+def read_bounded_json(
+    path: Path,
+    max_bytes: int = MAX_JSON_BYTES,
+    remaining_budget: int | None = None,
+) -> tuple[dict[str, Any] | None, int]:
+    """Read a JSON object within per-file and aggregate byte limits, rejecting symlinks."""
     try:
         if path.is_symlink() or not path.is_file():
-            return None
+            return None, 0
         size = path.stat().st_size
-        if size <= 0 or size > max_bytes:
-            return None
-        with path.open("r", encoding="utf-8") as handle:
-            data = json.load(handle)
-        return data if isinstance(data, dict) else None
-    except (OSError, ValueError, TypeError):
-        return None
+        limit = max_bytes if remaining_budget is None else min(max_bytes, remaining_budget)
+        if size <= 0 or size > limit:
+            return None, 0
+        with path.open("rb") as handle:
+            raw = handle.read(limit + 1)
+        if len(raw) > limit:
+            return None, 0
+        data = json.loads(raw.decode("utf-8"))
+        return (data if isinstance(data, dict) else None), len(raw)
+    except (OSError, ValueError, TypeError, UnicodeDecodeError):
+        return None, 0
 
 
 def match_process_agent(argv: list[str], comm: str) -> str:
@@ -287,32 +303,34 @@ def detect_running_processes(proc_dir: Path) -> dict[str, int]:
     self_pid = os.getpid()
 
     try:
-        entries = list(proc_dir.iterdir())
+        with os.scandir(proc_dir) as it:
+            for entry in it:
+                name = entry.name
+                if not name.isdigit():
+                    continue
+                pid = int(name)
+                if pid == self_pid:
+                    continue
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                    if st.st_uid != uid:
+                        continue
+                    proc_path = Path(entry.path)
+                    with (proc_path / "cmdline").open("rb") as cmd_handle:
+                        raw_cmd = cmd_handle.read(MAX_PROC_CMDLINE_BYTES)
+                    with (proc_path / "comm").open("rb") as comm_handle:
+                        comm = comm_handle.read(128).decode("utf-8", errors="ignore").strip()
+                except OSError:
+                    continue
+
+                if not raw_cmd and not comm:
+                    continue
+                argv = [part.decode("utf-8", errors="ignore") for part in raw_cmd.split(b"\x00") if part]
+                agent_id = match_process_agent(argv, comm)
+                if agent_id:
+                    counts[agent_id] = counts.get(agent_id, 0) + 1
     except OSError:
         return counts
-
-    for entry in entries:
-        name = entry.name
-        if not name.isdigit():
-            continue
-        pid = int(name)
-        if pid == self_pid:
-            continue
-        try:
-            st = entry.stat()
-            if st.st_uid != uid:
-                continue
-            raw_cmd = (entry / "cmdline").read_bytes()
-            comm = (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip()
-        except OSError:
-            continue
-
-        if not raw_cmd and not comm:
-            continue
-        argv = [part.decode("utf-8", errors="ignore") for part in raw_cmd.split(b"\x00") if part]
-        agent_id = match_process_agent(argv, comm)
-        if agent_id:
-            counts[agent_id] = counts.get(agent_id, 0) + 1
     return counts
 
 
@@ -329,7 +347,7 @@ def detect_t3_running_agents(t3_dir: Path) -> dict[str, int]:
         conn = sqlite3.connect(uri, uri=True, timeout=0.5)
         try:
             rows = conn.execute(
-                "SELECT provider FROM orchestration_v2_projection_runs WHERE status = 'running'"
+                "SELECT provider FROM orchestration_v2_projection_runs WHERE status = 'running' LIMIT 64"
             ).fetchall()
         finally:
             conn.close()
@@ -351,8 +369,12 @@ def normalize_model_key(name: str) -> str:
     return re.sub(r"-+", "-", key).strip("-")
 
 
-def scan_t3_antigravity_usage(t3_dir: Path, today_date: date) -> dict[str, Any]:
-    """Scan T3 Code Antigravity ACP transcripts for numeric token/session counts only."""
+def scan_t3_antigravity_usage(
+    t3_dir: Path,
+    today_date: date,
+    max_total_bytes: int = MAX_TOTAL_TRANSCRIPT_BYTES,
+) -> dict[str, Any]:
+    """Scan T3 Code Antigravity ACP transcripts for numeric token/session counts within byte limits."""
     dates = recent_local_dates(today_date, MAX_RECENT_DAYS)
     date_set = set(dates)
     today_str = today_date.isoformat()
@@ -387,28 +409,38 @@ def scan_t3_antigravity_usage(t3_dir: Path, today_date: date) -> dict[str, Any]:
             "modelsTotal": models_total,
         }
 
-    transcripts = sorted(
-        ag_root.glob("*/antigravity-acp/brain/*/.system_generated/logs/transcript.jsonl"),
-        key=lambda p: p.stat().st_mtime if (not p.is_symlink() and p.is_file()) else 0,
-        reverse=True,
-    )[:MAX_TRANSCRIPT_FILES]
-
-    for path in transcripts:
+    candidates: list[tuple[float, int, Path]] = []
+    for path in ag_root.glob("*/antigravity-acp/brain/*/.system_generated/logs/transcript.jsonl"):
         try:
             if path.is_symlink() or not path.is_file():
                 continue
-            if path.stat().st_size > MAX_TRANSCRIPT_BYTES:
+            st = path.stat()
+            if st.st_size <= 0 or st.st_size > MAX_TRANSCRIPT_BYTES:
                 continue
+            candidates.append((st.st_mtime, st.st_size, path))
+            if len(candidates) >= MAX_USAGE_DIR_ENTRIES:
+                break
         except OSError:
+            continue
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    bytes_read = 0
+
+    for _, size, path in candidates[:MAX_TRANSCRIPT_FILES]:
+        if bytes_read >= max_total_bytes or bytes_read + size > max_total_bytes:
             continue
 
         session_today = False
         session_week = False
         current_model = ""
+        file_bytes = 0
         try:
-            with path.open("r", encoding="utf-8", errors="ignore") as handle:
-                for line in handle:
-                    line = line.strip()
+            with path.open("rb") as handle:
+                for raw_line in handle:
+                    file_bytes += len(raw_line)
+                    if file_bytes > MAX_TRANSCRIPT_BYTES or bytes_read + file_bytes > max_total_bytes:
+                        break
+                    line = raw_line.decode("utf-8", errors="ignore").strip()
                     if not line:
                         continue
                     try:
@@ -446,20 +478,25 @@ def scan_t3_antigravity_usage(t3_dir: Path, today_date: date) -> dict[str, Any]:
                         continue
 
                     model_id = current_model or "unknown"
-                    models_total[model_id] = models_total.get(model_id, 0) + total
+                    if len(models_total) < MAX_MODEL_ENTRIES_SCANNED or model_id in models_total:
+                        models_total[model_id] = models_total.get(model_id, 0) + total
                     if day == today_str:
-                        models_today[model_id] = models_today.get(model_id, 0) + total
+                        if len(models_today) < MAX_MODEL_ENTRIES_SCANNED or model_id in models_today:
+                            models_today[model_id] = models_today.get(model_id, 0) + total
                         today_input += inp
                         today_output += out
                         today_cache += cache_tot
                     if day in date_set:
                         by_day[day] += total
-                        models_week[model_id] = models_week.get(model_id, 0) + total
+                        if len(models_week) < MAX_MODEL_ENTRIES_SCANNED or model_id in models_week:
+                            models_week[model_id] = models_week.get(model_id, 0) + total
                         week_input += inp
                         week_output += out
                         week_cache += cache_tot
         except OSError:
             continue
+        finally:
+            bytes_read += file_bytes
 
         if session_today:
             today_sessions += 1
@@ -491,7 +528,7 @@ def classify_limits(raw_limits: Any, stale: bool) -> tuple[dict[str, Any] | None
     weekly_limit: dict[str, Any] | None = None
     other_limits: list[dict[str, Any]] = []
 
-    for entry in raw_limits:
+    for entry in raw_limits[:MAX_LIMIT_ENTRIES_SCANNED]:
         if not isinstance(entry, dict):
             continue
         label = sanitize_text(entry.get("label") or entry.get("title") or "", 64)
@@ -573,7 +610,9 @@ def extract_models(today_map: Any, week_map: Any, total_map: Any) -> list[dict[s
     """Combine today, 7-day, and total model token usage into sorted bounded entries."""
     combined: dict[str, dict[str, int]] = {}
     if isinstance(today_map, dict):
-        for model_id, tokens in today_map.items():
+        for idx, (model_id, tokens) in enumerate(today_map.items()):
+            if idx >= MAX_MODEL_ENTRIES_SCANNED:
+                break
             key = sanitize_text(model_id, 64)
             if not key:
                 continue
@@ -581,7 +620,9 @@ def extract_models(today_map: Any, week_map: Any, total_map: Any) -> list[dict[s
             if val > 0:
                 combined.setdefault(key, {"today": 0, "week": 0, "total": 0})["today"] += val
     if isinstance(week_map, dict):
-        for model_id, tokens in week_map.items():
+        for idx, (model_id, tokens) in enumerate(week_map.items()):
+            if idx >= MAX_MODEL_ENTRIES_SCANNED:
+                break
             key = sanitize_text(model_id, 64)
             if not key:
                 continue
@@ -589,7 +630,9 @@ def extract_models(today_map: Any, week_map: Any, total_map: Any) -> list[dict[s
             if val > 0:
                 combined.setdefault(key, {"today": 0, "week": 0, "total": 0})["week"] += val
     if isinstance(total_map, dict):
-        for model_id, bucket in total_map.items():
+        for idx, (model_id, bucket) in enumerate(total_map.items()):
+            if idx >= MAX_MODEL_ENTRIES_SCANNED:
+                break
             key = sanitize_text(model_id, 64)
             if not key:
                 continue
@@ -622,7 +665,9 @@ def extract_token_split(total_map: Any) -> dict[str, int]:
     """Sum input, output, and cache tokens from Omarchy modelUsage buckets."""
     inp = out = cache = 0
     if isinstance(total_map, dict):
-        for bucket in total_map.values():
+        for idx, bucket in enumerate(total_map.values()):
+            if idx >= MAX_MODEL_ENTRIES_SCANNED:
+                break
             if isinstance(bucket, dict):
                 inp += safe_int(bucket.get("inputTokens"))
                 out += safe_int(bucket.get("outputTokens"))
@@ -656,7 +701,6 @@ def build_agent_record(
                 continue
             acct_stale = acct.get("stale") is True
             a_daily, a_weekly, _ = classify_limits(acct.get("limits"), acct_stale)
-            # Prefer non-email labels to avoid emitting personal email addresses.
             label = sanitize_text(acct.get("label") or acct.get("id") or f"Account {idx}", 40)
             accounts_out.append({
                 "label": label,
@@ -669,7 +713,7 @@ def build_agent_record(
     by_day = {d: 0 for d in dates}
     raw_recent = raw.get("recentDays")
     if isinstance(raw_recent, list):
-        for entry in raw_recent:
+        for entry in raw_recent[:32]:
             if not isinstance(entry, dict):
                 continue
             d = sanitize_text(entry.get("date") or "", 16)
@@ -759,55 +803,146 @@ def build_agent_record(
     }
 
 
+def _agent_sort_key(agent: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        not agent["running"],
+        -(agent["activeRuns"] > 0),
+        -agent["todayTokens"],
+        -agent["weekTokens"],
+        -agent["peakPercent"],
+        agent["name"].lower(),
+    )
+
+
+def _iter_bounded_usage_paths(
+    usage_dir: Path,
+    priority_ids: set[str],
+    max_files: int,
+) -> list[tuple[str, Path]]:
+    """Collect a bounded list of usage JSON paths, prioritizing live running agents."""
+    if usage_dir.is_symlink() or not usage_dir.is_dir():
+        return []
+
+    selected: list[tuple[str, Path]] = []
+    seen: set[str] = set()
+
+    for agent_id in sorted(priority_ids):
+        if len(selected) >= max_files:
+            break
+        candidate = usage_dir / f"{agent_id}.json"
+        if not candidate.is_symlink() and candidate.is_file():
+            selected.append((agent_id, candidate))
+            seen.add(agent_id)
+
+    remaining: list[tuple[str, Path]] = []
+    try:
+        with os.scandir(usage_dir) as it:
+            for scanned, entry in enumerate(it):
+                if scanned >= MAX_USAGE_DIR_ENTRIES:
+                    break
+                name = entry.name
+                if not name.endswith(".json") or len(name) <= 5:
+                    continue
+                agent_id = name[:-5]
+                if agent_id in seen:
+                    continue
+                try:
+                    if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                remaining.append((agent_id, Path(entry.path)))
+    except OSError:
+        return selected
+
+    remaining.sort(key=lambda item: item[0])
+    slots_left = max(0, max_files - len(selected))
+    selected.extend(remaining[:slots_left])
+    return selected
+
+
 def collect(
     usage_dir: Path,
     t3_dir: Path,
     proc_dir: Path,
     now_dt: datetime | None = None,
     include_t3: bool = True,
+    max_usage_files: int = MAX_USAGE_FILES,
+    max_total_json_bytes: int = MAX_TOTAL_JSON_BYTES,
+    max_agents: int = MAX_AGENTS,
+    max_total_transcript_bytes: int = MAX_TOTAL_TRANSCRIPT_BYTES,
 ) -> dict[str, Any]:
-    """Collect and aggregate running + active agent daily and weekly usage."""
+    """Collect and aggregate running + active agent daily and weekly usage within strict budgets."""
     now_local = (now_dt or datetime.now().astimezone()).astimezone()
     today_date = now_local.date()
     dates = recent_local_dates(today_date, MAX_RECENT_DAYS)
 
     proc_counts = detect_running_processes(proc_dir)
     t3_runs = detect_t3_running_agents(t3_dir) if include_t3 else {}
-    t3_agy_stats = scan_t3_antigravity_usage(t3_dir, today_date) if include_t3 else None
+    t3_agy_stats = (
+        scan_t3_antigravity_usage(t3_dir, today_date, max_total_bytes=max_total_transcript_bytes)
+        if include_t3
+        else None
+    )
 
-    raw_records: dict[str, dict[str, Any]] = {}
-    if not usage_dir.is_symlink() and usage_dir.is_dir():
-        for path in sorted(usage_dir.glob("*.json")):
-            agent_id = path.stem
-            data = read_bounded_json(path)
-            if data is not None:
-                raw_records[agent_id] = data
+    max_usage_files = max(1, int(max_usage_files))
+    max_total_json_bytes = max(0, int(max_total_json_bytes))
+    max_agents = max(1, int(max_agents))
+    max_total_transcript_bytes = max(0, int(max_total_transcript_bytes))
 
-    all_ids = sorted(set(raw_records.keys()) | set(proc_counts.keys()) | set(t3_runs.keys()))
+    priority_ids = set(proc_counts.keys()) | set(t3_runs.keys())
+    usage_paths = _iter_bounded_usage_paths(usage_dir, priority_ids, max_usage_files)
+
+    # Stream-convert each JSON file straight into a compact summary record so raw
+    # parsed payloads are never retained in memory and total bytes/records stay bounded.
     agents: list[dict[str, Any]] = []
-    for agent_id in all_ids:
+    handled_ids: set[str] = set()
+    bytes_loaded = 0
+
+    def retain_agent(record: dict[str, Any]) -> None:
+        if not record["active"]:
+            return
+        if len(agents) < max_agents:
+            agents.append(record)
+            return
+        agents.sort(key=_agent_sort_key)
+        if _agent_sort_key(record) < _agent_sort_key(agents[-1]):
+            agents[-1] = record
+
+    for agent_id, path in usage_paths:
+        handled_ids.add(agent_id)
+        remaining_bytes = max(0, max_total_json_bytes - bytes_loaded)
+        if remaining_bytes <= 0:
+            if agent_id not in priority_ids:
+                continue
+            raw = None
+        else:
+            raw, consumed = read_bounded_json(path, max_bytes=MAX_JSON_BYTES, remaining_budget=remaining_bytes)
+            bytes_loaded += consumed
+            if raw is None and agent_id not in priority_ids:
+                continue
         record = build_agent_record(
             agent_id=agent_id,
-            raw=raw_records.get(agent_id),
+            raw=raw,
             proc_count=proc_counts.get(agent_id, 0),
             t3_runs=t3_runs.get(agent_id, 0),
             dates=dates,
             t3_agy_stats=t3_agy_stats if agent_id == "agy" else None,
         )
-        if record["active"]:
-            agents.append(record)
+        retain_agent(record)
 
-    agents.sort(
-        key=lambda a: (
-            not a["running"],
-            -(a["activeRuns"] > 0),
-            -a["todayTokens"],
-            -a["weekTokens"],
-            -a["peakPercent"],
-            a["name"].lower(),
+    for agent_id in sorted(priority_ids - handled_ids):
+        record = build_agent_record(
+            agent_id=agent_id,
+            raw=None,
+            proc_count=proc_counts.get(agent_id, 0),
+            t3_runs=t3_runs.get(agent_id, 0),
+            dates=dates,
+            t3_agy_stats=t3_agy_stats if agent_id == "agy" else None,
         )
-    )
-    agents = agents[:MAX_AGENTS]
+        retain_agent(record)
+
+    agents.sort(key=_agent_sort_key)
 
     total_by_day = {d: 0 for d in dates}
     today_tokens_sum = 0

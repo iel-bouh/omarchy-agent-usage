@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.iel-bouh.agent-usage",
   "name": "Agent Usage",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "iel-bouh",
   "license": "MIT",
   "repository": "https://github.com/iel-bouh/omarchy-agent-usage",
