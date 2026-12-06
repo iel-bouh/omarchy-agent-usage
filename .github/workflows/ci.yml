@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate manifest and i18n JSON
+        run: |
+          jq -e '.schemaVersion == 1 and .id == "io.github.iel-bouh.agent-usage"' manifest.json >/dev/null
+          jq -e . i18n/en.json >/dev/null
+          test -z "$(find . -name .git -prune -o -type l -print -quit)"
+
+      - name: Run Python collector and security audit tests
+        run: python3 -B -m unittest discover -s tests -v
+
+      - name: Run JS model and UI-safety tests
+        run: node --test tests/test_model.mjs

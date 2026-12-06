@@ -1,0 +1,82 @@
+{
+  "title": "Agent Usage",
+  "meta.runningAndUpdated": {
+    "one": "%1 running · %2",
+    "other": "%1 running · %2"
+  },
+  "meta.idleAndUpdated": "No live agents · %1",
+  "meta.justNow": "Updated just now",
+  "meta.minutesAgo": {
+    "one": "Updated %1m ago",
+    "other": "Updated %1m ago"
+  },
+  "bar.dailyPrefix": "D",
+  "bar.weeklyPrefix": "W",
+  "bar.idle": "Idle",
+  "bar.empty": "—",
+  "bar.metric.auto": "Auto",
+  "bar.metric.tokens": "Tokens",
+  "bar.metric.quota": "Quota",
+  "summary.daily": "Daily (Today)",
+  "summary.weekly": "Weekly (7 days)",
+  "summary.tokens": "%1 tokens",
+  "summary.quota": "%1% used",
+  "summary.quotaShort": "%1%",
+  "summary.noQuota": "No limit reported",
+  "summary.promptsCount": {
+    "one": "%1 prompt",
+    "other": "%1 prompts"
+  },
+  "summary.sessionsCount": {
+    "one": "%1 session",
+    "other": "%1 sessions"
+  },
+  "summary.resetsIn": "Resets in %1",
+  "summary.resetsNow": "Resetting",
+  "summary.stale": "stale",
+  "chart.title": "Last 7 days",
+  "chart.dayTooltip": "%1: %2 tokens",
+  "filter.running": "Running (%1)",
+  "filter.all": "All active (%1)",
+  "section.agents": "Agents",
+  "agent.activeTurn": {
+    "one": "Active · %1 run",
+    "other": "Active · %1 runs"
+  },
+  "agent.running": {
+    "one": "Running · %1 proc",
+    "other": "Running · %1 procs"
+  },
+  "agent.idle": "Idle",
+  "agent.dailyLabel": "Daily",
+  "agent.weeklyLabel": "Weekly",
+  "agent.todayLine": "Today: %1 tok · %2",
+  "agent.weekLine": "7d: %1 tok",
+  "agent.balance": "Balance: %1",
+  "agent.spend": "30d spend: %1",
+  "agent.topModel": "Top: %1 (%2)",
+  "agent.tokenSplit": "In %1 · Out %2 · Cache %3",
+  "agent.modelToday": "%1 today",
+  "agent.modelWeek": "%1 7d",
+  "agent.modelTotal": "%1 total",
+  "agent.accountsHeader": "Accounts",
+  "empty.runningTitle": "No agents are running right now",
+  "empty.runningHint": "Start Claude, Codex, Antigravity, or OpenCode, or view recently active agents.",
+  "empty.showAll": "Show active agents",
+  "empty.allTitle": "No agent usage recorded yet",
+  "empty.allHint": "Usage appears once an agent runs or signs in.",
+  "action.refresh": "Refresh usage",
+  "action.cycleMetric": "Bar metric: %1 (click or press M)",
+  "tooltip.headerRunning": {
+    "one": "Running: %1 agent (%2)",
+    "other": "Running: %1 agents (%2)"
+  },
+  "tooltip.headerIdle": "No agents running · Showing active usage",
+  "tooltip.headerEmpty": "No active agent usage",
+  "tooltip.agentLine": "• %1 — Today: %2 · 7d: %3",
+  "tooltip.agentLineWithQuota": "• %1 — Today: %2 · 7d: %3 · %4",
+  "tooltip.footer": "Click: details · Right-click: %1 · Middle-click: refresh",
+  "time.daysHours": "%1d %2h",
+  "time.hoursMinutes": "%1h %2m",
+  "time.minutes": "%1m"
+}

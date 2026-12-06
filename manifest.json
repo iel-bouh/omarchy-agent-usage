@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.iel-bouh.agent-usage",
+  "name": "Agent Usage",
+  "version": "1.0.0",
+  "author": "iel-bouh",
+  "license": "MIT",
+  "repository": "https://github.com/iel-bouh/omarchy-agent-usage",
+  "description": "Shows daily and weekly usage (tokens, sessions, and quota windows) for running and active coding agents.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Agent Usage",
+    "description": "Daily and weekly usage readout and breakdown for running coding agents.",
+    "category": "AI",
+    "aliases": ["agent usage", "daily usage", "weekly usage", "tokens", "limits"],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "barScope": "running-first",
+      "barMetric": "auto",
+      "refreshIntervalSec": 30,
+      "warnPercent": 75,
+      "urgentPercent": 90,
+      "includeT3Data": true
+    },
+    "schema": [
+      {
+        "key": "barScope",
+        "type": "enum",
+        "label": "Bar scope",
+        "options": ["running-first", "running-only", "all-active"],
+        "defaultValue": "running-first",
+        "description": "running-first shows currently running agents and falls back to active agents when idle; running-only shows only live processes; all-active combines all active agents."
+      },
+      {
+        "key": "barMetric",
+        "type": "enum",
+        "label": "Bar metric",
+        "options": ["auto", "tokens", "quota"],
+        "defaultValue": "auto",
+        "description": "auto prefers quota percentages when available and tokens otherwise; tokens shows daily and 7-day tokens; quota shows daily/session and weekly quota percentages."
+      },
+      {
+        "key": "refreshIntervalSec",
+        "type": "integer",
+        "label": "Refresh interval (seconds)",
+        "min": 10,
+        "max": 300,
+        "step": 5,
+        "defaultValue": 30
+      },
+      {
+        "key": "warnPercent",
+        "type": "integer",
+        "label": "Warning threshold (%)",
+        "min": 50,
+        "max": 95,
+        "step": 5,
+        "defaultValue": 75
+      },
+      {
+        "key": "urgentPercent",
+        "type": "integer",
+        "label": "Urgent threshold (%)",
+        "min": 60,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 90
+      },
+      {
+        "key": "includeT3Data",
+        "type": "boolean",
+        "label": "Include T3 Code local activity",
+        "defaultValue": true,
+        "description": "Read active run status and Antigravity ACP token counts from ~/.t3/userdata (read-only; never reads credentials or message text)."
+      }
+    ]
+  }
+}
