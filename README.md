@@ -2,7 +2,7 @@
 
 An Omarchy shell bar widget and keyboard-driven panel showing **daily** and **weekly** usage (tokens, sessions, prompts, and quota windows) for running and active coding agents.
 
-![Agent Usage preview](preview.png)
+![Agent Usage bar widget and panel preview](preview.png)
 
 ## Features
 
