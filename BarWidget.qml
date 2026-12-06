@@ -1,14 +1,12 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
-import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
+import qs.Ui as Ui
 import "Model.js" as Model
 
 // Bar widget + lazy keyboard-driven panel showing daily and weekly usage
 // (tokens, sessions, and quota windows) for running and active coding agents.
-BarWidget {
+Ui.BarWidget {
   id: root
   moduleName: "io.github.iel-bouh.agent-usage"
 
@@ -63,10 +61,14 @@ BarWidget {
   property int selectedAgentIndex: -1
   property var expandedAgents: ({})
 
+  readonly property bool sessionLocked: !!root.bar && root.bar.sessionLocked === true
+  readonly property bool barActive: root.visible && !root.underFullscreen && (!root.bar || (!root.bar.barHidden && !root.sessionLocked))
+
   readonly property bool opened: popupOpen
   readonly property bool popoutSwitchClosing: panel.popoutSwitchClosing === true
 
   function open() {
+    if (root.sessionLocked) return
     popupOpen = true
   }
 
@@ -75,11 +77,20 @@ BarWidget {
   }
 
   function toggle() {
-    popupOpen = !popupOpen
+    if (popupOpen) close()
+    else open()
   }
 
   function closeForPopoutSwitch() {
     panel.closeForPopoutSwitch()
+  }
+
+  onSessionLockedChanged: {
+    if (sessionLocked && popupOpen) popupOpen = false
+  }
+
+  onBarActiveChanged: {
+    if (barActive) refreshUsage(false)
   }
 
   onPopupOpenChanged: {
@@ -170,7 +181,7 @@ BarWidget {
   Timer {
     id: pollTimer
     interval: (root.popupOpen ? Math.min(10, root.refreshIntervalSec) : root.refreshIntervalSec) * 1000
-    running: true
+    running: root.popupOpen || root.barActive
     repeat: true
     triggeredOnStart: true
     onTriggered: root.refreshUsage(false)
@@ -224,14 +235,14 @@ BarWidget {
     Commons.I18n.formatNumber
   )
 
-  readonly property color fg: bar ? bar.barForeground : Commons.Color.foreground
+  readonly property color barForeground: bar ? bar.barForeground : Commons.Color.foreground
   readonly property color panelFg: bar ? bar.foreground : Commons.Color.foreground
   // Alpha-based dimming adapts cleanly across both dark and light Omarchy themes.
   readonly property color panelDim: Qt.rgba(panelFg.r, panelFg.g, panelFg.b, 0.68)
   readonly property color accentColor: Commons.Color.accent
   readonly property color warningColor: Commons.Color.warning
   readonly property color urgentColor: bar ? bar.urgent : Commons.Color.urgent
-  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+  readonly property string fontFamily: bar ? bar.fontFamily : Commons.Style.font.family
 
   // ---------------------------------------------------------------- ipc
 
@@ -249,16 +260,16 @@ BarWidget {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  WidgetButton {
+  Ui.WidgetButton {
     id: button
     anchors.fill: parent
     bar: root.bar
     text: root.previewBarText !== "" ? Model.plainText(root.previewBarText, 80) : root.barDisplay.barText
-    fontSize: Style.font.caption
+    fontSize: Commons.Style.font.caption
     horizontalMargin: 7
     active: root.previewBarText !== "" ? root.previewUrgent : root.barDisplay.isUrgent
     dimmed: root.previewBarText !== "" ? !root.previewRunning : root.barDisplay.dimmed
-    foreground: (!root.barDisplay.isUrgent && root.barDisplay.isWarning) ? root.warningColor : root.fg
+    foreground: (!root.barDisplay.isUrgent && root.barDisplay.isWarning) ? root.warningColor : root.barForeground
     tooltipText: root.popupOpen ? "" : root.barDisplay.tooltipText
 
     onPressed: function(mouseButton) {
@@ -310,24 +321,24 @@ BarWidget {
 
   // ---------------------------------------------------------------- panel
 
-  KeyboardPanel {
+  Ui.KeyboardPanel {
     id: panel
     anchorItem: button
     bar: root.bar
     owner: root
     open: root.popupOpen
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(420))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(620))
+    contentWidth: panel.fittedContentWidth(Commons.Style.space(420))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Commons.Style.space(620))
 
-    content: PanelKeyCatcher {
+    content: Ui.PanelKeyCatcher {
       id: keyCatcher
       implicitHeight: panelColumn.implicitHeight
       anchors.fill: parent
 
       property int hoveredChartIndex: -1
 
-      PointerMoveGate {
+      Ui.PointerMoveGate {
         id: scrollGate
         referenceItem: keyCatcher
       }
@@ -415,10 +426,10 @@ BarWidget {
       Column {
         id: panelColumn
         width: parent.width
-        spacing: Style.space(10)
+        spacing: Commons.Style.space(10)
 
         // Hero header
-        PanelHero {
+        Ui.PanelHero {
           id: hero
           width: parent.width
           foreground: root.panelFg
@@ -437,37 +448,37 @@ BarWidget {
               text: Number(root.usageData.runningCount || 0) > 0 ? "\u{f16a3}" : "\u{f06a9}"
               color: Number(root.usageData.runningCount || 0) > 0 ? root.accentColor : root.panelFg
               font.family: root.fontFamily
-              font.pixelSize: Style.font.display
+              font.pixelSize: Commons.Style.font.display
             }
           }
           trailingControl: Component {
             Row {
-              spacing: Style.space(5)
+              spacing: Commons.Style.space(5)
 
               // Metric mode chip (click or press M to cycle Auto / Tokens / Quota)
-              BorderSurface {
-                implicitWidth: metricChipRow.implicitWidth + Style.space(12)
-                implicitHeight: Math.max(Style.space(22), metricChipRow.implicitHeight + Style.space(6))
+              Ui.BorderSurface {
+                implicitWidth: metricChipRow.implicitWidth + Commons.Style.space(12)
+                implicitHeight: Math.max(Commons.Style.space(22), metricChipRow.implicitHeight + Commons.Style.space(6))
                 anchors.verticalCenter: parent.verticalCenter
-                radius: Style.cornerRadius
+                radius: Commons.Style.cornerRadius
                 color: metricChipMouse.containsMouse
-                  ? Style.hoverFillFor(root.panelFg, root.accentColor)
-                  : Style.normalFillFor(root.panelFg, root.accentColor)
+                  ? Commons.Style.hoverFillFor(root.panelFg, root.accentColor)
+                  : Commons.Style.normalFillFor(root.panelFg, root.accentColor)
                 borderSpec: metricChipMouse.containsMouse
-                  ? Border.controlSpec("hover-cursor", root.panelFg, root.accentColor)
-                  : Border.controlSpec("normal", root.panelFg, root.accentColor)
+                  ? Commons.Border.controlSpec("hover-cursor", root.panelFg, root.accentColor)
+                  : Commons.Border.controlSpec("normal", root.panelFg, root.accentColor)
 
                 Row {
                   id: metricChipRow
                   anchors.centerIn: parent
-                  spacing: Style.space(4)
+                  spacing: Commons.Style.space(4)
 
                   Text {
                     textFormat: Text.PlainText
                     text: "\u{f0128}"
                     color: root.panelDim
                     font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: Commons.Style.font.caption
                     anchors.verticalCenter: parent.verticalCenter
                   }
 
@@ -476,7 +487,7 @@ BarWidget {
                     text: strings.t("bar.metric." + root.barMetricSetting)
                     color: root.panelFg
                     font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: Commons.Style.font.caption
                     font.bold: true
                     anchors.verticalCenter: parent.verticalCenter
                   }
@@ -490,14 +501,14 @@ BarWidget {
                   onClicked: root.cycleBarMetric()
                 }
 
-                PanelToolTip {
+                Ui.PanelToolTip {
                   visible: metricChipMouse.containsMouse
                   text: Model.plainText(strings.t("action.cycleMetric").arg(strings.t("bar.metric." + root.barMetricSetting)), 96)
                   fontFamily: root.fontFamily
                 }
               }
 
-              PanelActionButton {
+              Ui.PanelActionButton {
                 anchors.verticalCenter: parent.verticalCenter
                 iconText: "\u{f0450}"
                 foreground: root.panelFg
@@ -514,23 +525,23 @@ BarWidget {
         // Daily & Weekly summary cards
         Row {
           width: parent.width
-          spacing: Style.space(8)
+          spacing: Commons.Style.space(8)
 
           // Daily summary card
-          BorderSurface {
-            width: Math.floor((parent.width - Style.space(8)) / 2)
-            implicitHeight: dailyCardCol.implicitHeight + Style.space(16)
-            radius: Style.cornerRadius
-            color: Style.normalFillFor(root.panelFg, root.accentColor)
-            borderSpec: Border.controlSpec("normal", root.panelFg, root.accentColor)
+          Ui.BorderSurface {
+            width: Math.floor((parent.width - Commons.Style.space(8)) / 2)
+            implicitHeight: dailyCardCol.implicitHeight + Commons.Style.space(16)
+            radius: Commons.Style.cornerRadius
+            color: Commons.Style.normalFillFor(root.panelFg, root.accentColor)
+            borderSpec: Commons.Border.controlSpec("normal", root.panelFg, root.accentColor)
 
             Column {
               id: dailyCardCol
               anchors.top: parent.top
               anchors.left: parent.left
               anchors.right: parent.right
-              anchors.margins: Style.space(8)
-              spacing: Style.space(4)
+              anchors.margins: Commons.Style.space(8)
+              spacing: Commons.Style.space(4)
 
               Row {
                 width: parent.width
@@ -540,7 +551,7 @@ BarWidget {
                   text: strings.t("summary.daily")
                   color: root.panelDim
                   font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: Commons.Style.font.caption
                   font.bold: true
                   elide: Text.ElideRight
                   width: parent.width - dailyPctBadge.implicitWidth
@@ -557,7 +568,7 @@ BarWidget {
                     ? root.barColorForPercent(keyCatcher.summaryMetrics.maxDailyPercent)
                     : root.panelDim
                   font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: Commons.Style.font.caption
                   font.bold: true
                 }
               }
@@ -567,7 +578,7 @@ BarWidget {
                 text: strings.t("summary.tokens").arg(Model.formatTokens(keyCatcher.summaryMetrics.todayTokens, Commons.I18n.formatNumber))
                 color: root.panelFg
                 font.family: root.fontFamily
-                font.pixelSize: Style.font.subtitle
+                font.pixelSize: Commons.Style.font.subtitle
                 font.bold: true
                 elide: Text.ElideRight
                 width: parent.width
@@ -576,7 +587,7 @@ BarWidget {
               Rectangle {
                 visible: keyCatcher.summaryMetrics.maxDailyPercent !== null
                 width: parent.width
-                height: Style.space(3)
+                height: Commons.Style.space(3)
                 radius: height / 2
                 color: Qt.rgba(root.panelFg.r, root.panelFg.g, root.panelFg.b, 0.12)
 
@@ -591,9 +602,9 @@ BarWidget {
 
                   Behavior on width {
                     NumberAnimation {
-                      duration: Style.duration(180)
+                      duration: Commons.Style.duration(180)
                       easing.type: Easing.Bezier
-                      easing.bezierCurve: Style.easeOut
+                      easing.bezierCurve: Commons.Style.easeOut
                     }
                   }
                 }
@@ -616,7 +627,7 @@ BarWidget {
                 }
                 color: root.panelDim
                 font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
+                font.pixelSize: Commons.Style.font.caption
                 elide: Text.ElideRight
                 width: parent.width
               }
@@ -624,20 +635,20 @@ BarWidget {
           }
 
           // Weekly summary card
-          BorderSurface {
-            width: parent.width - Math.floor((parent.width - Style.space(8)) / 2) - Style.space(8)
-            implicitHeight: weeklyCardCol.implicitHeight + Style.space(16)
-            radius: Style.cornerRadius
-            color: Style.normalFillFor(root.panelFg, root.accentColor)
-            borderSpec: Border.controlSpec("normal", root.panelFg, root.accentColor)
+          Ui.BorderSurface {
+            width: parent.width - Math.floor((parent.width - Commons.Style.space(8)) / 2) - Commons.Style.space(8)
+            implicitHeight: weeklyCardCol.implicitHeight + Commons.Style.space(16)
+            radius: Commons.Style.cornerRadius
+            color: Commons.Style.normalFillFor(root.panelFg, root.accentColor)
+            borderSpec: Commons.Border.controlSpec("normal", root.panelFg, root.accentColor)
 
             Column {
               id: weeklyCardCol
               anchors.top: parent.top
               anchors.left: parent.left
               anchors.right: parent.right
-              anchors.margins: Style.space(8)
-              spacing: Style.space(4)
+              anchors.margins: Commons.Style.space(8)
+              spacing: Commons.Style.space(4)
 
               Row {
                 width: parent.width
@@ -647,7 +658,7 @@ BarWidget {
                   text: strings.t("summary.weekly")
                   color: root.panelDim
                   font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: Commons.Style.font.caption
                   font.bold: true
                   elide: Text.ElideRight
                   width: parent.width - weeklyPctBadge.implicitWidth
@@ -664,7 +675,7 @@ BarWidget {
                     ? root.barColorForPercent(keyCatcher.summaryMetrics.maxWeeklyPercent)
                     : root.panelDim
                   font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: Commons.Style.font.caption
                   font.bold: true
                 }
               }
@@ -674,7 +685,7 @@ BarWidget {
                 text: strings.t("summary.tokens").arg(Model.formatTokens(keyCatcher.summaryMetrics.weekTokens, Commons.I18n.formatNumber))
                 color: root.panelFg
                 font.family: root.fontFamily
-                font.pixelSize: Style.font.subtitle
+                font.pixelSize: Commons.Style.font.subtitle
                 font.bold: true
                 elide: Text.ElideRight
                 width: parent.width
@@ -683,7 +694,7 @@ BarWidget {
               Rectangle {
                 visible: keyCatcher.summaryMetrics.maxWeeklyPercent !== null
                 width: parent.width
-                height: Style.space(3)
+                height: Commons.Style.space(3)
                 radius: height / 2
                 color: Qt.rgba(root.panelFg.r, root.panelFg.g, root.panelFg.b, 0.12)
 
@@ -698,9 +709,9 @@ BarWidget {
 
                   Behavior on width {
                     NumberAnimation {
-                      duration: Style.duration(180)
+                      duration: Commons.Style.duration(180)
                       easing.type: Easing.Bezier
-                      easing.bezierCurve: Style.easeOut
+                      easing.bezierCurve: Commons.Style.easeOut
                     }
                   }
                 }
@@ -715,7 +726,7 @@ BarWidget {
                 }
                 color: root.panelDim
                 font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
+                font.pixelSize: Commons.Style.font.caption
                 elide: Text.ElideRight
                 width: parent.width
               }
@@ -724,21 +735,21 @@ BarWidget {
         }
 
         // 7-day token activity bar chart (follows the active filter)
-        BorderSurface {
+        Ui.BorderSurface {
           visible: keyCatcher.chartDays.length > 0
           width: parent.width
-          implicitHeight: chartCol.implicitHeight + Style.space(14)
-          radius: Style.cornerRadius
-          color: Style.normalFillFor(root.panelFg, root.accentColor)
-          borderSpec: Border.controlSpec("normal", root.panelFg, root.accentColor)
+          implicitHeight: chartCol.implicitHeight + Commons.Style.space(14)
+          radius: Commons.Style.cornerRadius
+          color: Commons.Style.normalFillFor(root.panelFg, root.accentColor)
+          borderSpec: Commons.Border.controlSpec("normal", root.panelFg, root.accentColor)
 
           Column {
             id: chartCol
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.margins: Style.space(7)
-            spacing: Style.space(6)
+            anchors.margins: Commons.Style.space(7)
+            spacing: Commons.Style.space(6)
 
             Row {
               width: parent.width
@@ -748,7 +759,7 @@ BarWidget {
                 text: strings.t("chart.title")
                 color: root.panelDim
                 font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
+                font.pixelSize: Commons.Style.font.caption
                 font.bold: true
                 width: parent.width - weekSumText.implicitWidth
                 elide: Text.ElideRight
@@ -767,7 +778,7 @@ BarWidget {
                   : strings.t("summary.tokens").arg(Model.formatTokens(keyCatcher.summaryMetrics.weekTokens, Commons.I18n.formatNumber))
                 color: hoveredDay ? root.accentColor : root.panelFg
                 font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
+                font.pixelSize: Commons.Style.font.caption
                 font.bold: true
               }
             }
@@ -775,8 +786,8 @@ BarWidget {
             Row {
               id: barsRow
               width: parent.width
-              height: Style.space(48)
-              spacing: Style.space(4)
+              height: Commons.Style.space(48)
+              spacing: Commons.Style.space(4)
 
               Repeater {
                 model: keyCatcher.chartDays
@@ -785,23 +796,23 @@ BarWidget {
                   required property var modelData
                   required property int index
                   readonly property bool isHot: keyCatcher.hoveredChartIndex === index
-                  readonly property real colWidth: (barsRow.width - Style.space(4) * Math.max(0, keyCatcher.chartDays.length - 1)) / Math.max(1, keyCatcher.chartDays.length)
+                  readonly property real colWidth: (barsRow.width - Commons.Style.space(4) * Math.max(0, keyCatcher.chartDays.length - 1)) / Math.max(1, keyCatcher.chartDays.length)
                   width: colWidth
                   height: barsRow.height
 
                   Rectangle {
                     id: barTrack
                     width: parent.width
-                    height: Style.space(32)
+                    height: Commons.Style.space(32)
                     anchors.top: parent.top
-                    radius: Math.max(2, Math.round(Style.space(2)))
+                    radius: Math.max(2, Math.round(Commons.Style.space(2)))
                     color: isHot
                       ? Qt.rgba(root.panelFg.r, root.panelFg.g, root.panelFg.b, 0.12)
                       : Qt.rgba(root.panelFg.r, root.panelFg.g, root.panelFg.b, 0.06)
 
                     Rectangle {
                       width: parent.width
-                      height: modelData.ratio > 0 ? Math.max(Style.space(3), Math.round(parent.height * modelData.ratio)) : 0
+                      height: modelData.ratio > 0 ? Math.max(Commons.Style.space(3), Math.round(parent.height * modelData.ratio)) : 0
                       anchors.bottom: parent.bottom
                       radius: barTrack.radius
                       color: (modelData.isToday || isHot)
@@ -810,9 +821,9 @@ BarWidget {
 
                       Behavior on height {
                         NumberAnimation {
-                          duration: Style.duration(180)
+                          duration: Commons.Style.duration(180)
                           easing.type: Easing.Bezier
-                          easing.bezierCurve: Style.easeOut
+                          easing.bezierCurve: Commons.Style.easeOut
                         }
                       }
                     }
@@ -825,7 +836,7 @@ BarWidget {
                     text: modelData.label
                     color: (modelData.isToday || isHot) ? root.panelFg : root.panelDim
                     font.family: root.fontFamily
-                    font.pixelSize: Math.max(9, Style.font.caption - 1)
+                    font.pixelSize: Math.max(9, Commons.Style.font.caption - 1)
                     font.bold: modelData.isToday || isHot
                   }
 
@@ -837,7 +848,7 @@ BarWidget {
                     onExited: if (keyCatcher.hoveredChartIndex === index) keyCatcher.hoveredChartIndex = -1
                   }
 
-                  PanelToolTip {
+                  Ui.PanelToolTip {
                     visible: dayMouse.containsMouse
                     text: Model.plainText(
                       strings.t("chart.dayTooltip")
@@ -853,26 +864,26 @@ BarWidget {
           }
         }
 
-        PanelSeparator {
+        Ui.PanelSeparator {
           foreground: root.panelFg
         }
 
         // Section header + Running / All filter tabs
         Row {
           width: parent.width
-          spacing: Style.space(6)
+          spacing: Commons.Style.space(6)
 
-          PanelSectionHeader {
+          Ui.PanelSectionHeader {
             text: strings.t("section.agents")
             foreground: root.panelFg
             fontFamily: root.fontFamily
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, parent.width - filterRow.implicitWidth - Style.space(6))
+            width: Math.max(0, parent.width - filterRow.implicitWidth - Commons.Style.space(6))
           }
 
           Row {
             id: filterRow
-            spacing: Style.space(4)
+            spacing: Commons.Style.space(4)
 
             Repeater {
               model: [
@@ -880,18 +891,18 @@ BarWidget {
                 { id: "all", label: strings.t("filter.all").arg(Commons.I18n.formatNumber(Number(root.usageData.activeCount || 0))) }
               ]
 
-              BorderSurface {
+              Ui.BorderSurface {
                 required property var modelData
                 readonly property bool selected: root.panelFilter === modelData.id
-                implicitWidth: tabText.implicitWidth + Style.space(12)
-                implicitHeight: tabText.implicitHeight + Style.space(6)
-                radius: Style.cornerRadius
+                implicitWidth: tabText.implicitWidth + Commons.Style.space(12)
+                implicitHeight: tabText.implicitHeight + Commons.Style.space(6)
+                radius: Commons.Style.cornerRadius
                 color: selected
-                  ? Style.selectedFillFor(root.panelFg, root.accentColor)
-                  : (tabMouse.containsMouse ? Style.hoverFillFor(root.panelFg, root.accentColor) : "transparent")
+                  ? Commons.Style.selectedFillFor(root.panelFg, root.accentColor)
+                  : (tabMouse.containsMouse ? Commons.Style.hoverFillFor(root.panelFg, root.accentColor) : "transparent")
                 borderSpec: selected
-                  ? Border.controlSpec("selected", root.panelFg, root.accentColor)
-                  : Border.controlSpec("normal", root.panelFg, root.accentColor)
+                  ? Commons.Border.controlSpec("selected", root.panelFg, root.accentColor)
+                  : Commons.Border.controlSpec("normal", root.panelFg, root.accentColor)
 
                 Text {
                   id: tabText
@@ -900,7 +911,7 @@ BarWidget {
                   text: modelData.label
                   color: selected ? root.panelFg : root.panelDim
                   font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: Commons.Style.font.caption
                   font.bold: selected
                 }
 
@@ -921,28 +932,28 @@ BarWidget {
         }
 
         // Empty state
-        BorderSurface {
+        Ui.BorderSurface {
           visible: keyCatcher.shownAgents.length === 0
           width: parent.width
-          implicitHeight: emptyCol.implicitHeight + Style.space(20)
-          radius: Style.cornerRadius
-          color: Style.normalFillFor(root.panelFg, root.accentColor)
-          borderSpec: Border.controlSpec("normal", root.panelFg, root.accentColor)
+          implicitHeight: emptyCol.implicitHeight + Commons.Style.space(20)
+          radius: Commons.Style.cornerRadius
+          color: Commons.Style.normalFillFor(root.panelFg, root.accentColor)
+          borderSpec: Commons.Border.controlSpec("normal", root.panelFg, root.accentColor)
 
           Column {
             id: emptyCol
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.margins: Style.space(10)
-            spacing: Style.space(4)
+            anchors.margins: Commons.Style.space(10)
+            spacing: Commons.Style.space(4)
 
             Text {
               textFormat: Text.PlainText
               text: root.panelFilter === "running" ? strings.t("empty.runningTitle") : strings.t("empty.allTitle")
               color: root.panelFg
               font.family: root.fontFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: Commons.Style.font.body
               font.bold: true
               width: parent.width
               wrapMode: Text.WordWrap
@@ -953,18 +964,20 @@ BarWidget {
               text: root.panelFilter === "running" ? strings.t("empty.runningHint") : strings.t("empty.allHint")
               color: root.panelDim
               font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: Commons.Style.font.caption
               width: parent.width
               wrapMode: Text.WordWrap
             }
 
-            BorderSurface {
+            Ui.BorderSurface {
               visible: root.panelFilter === "running" && Number(root.usageData.activeCount || 0) > 0
-              implicitWidth: showAllLabel.implicitWidth + Style.space(14)
-              implicitHeight: showAllLabel.implicitHeight + Style.space(8)
-              radius: Style.cornerRadius
-              color: showAllMouse.containsMouse ? Style.hoverFillFor(root.panelFg, root.accentColor) : Style.normalFillFor(root.panelFg, root.accentColor)
-              borderSpec: Border.controlSpec("normal", root.panelFg, root.accentColor)
+              implicitWidth: showAllLabel.implicitWidth + Commons.Style.space(14)
+              implicitHeight: showAllLabel.implicitHeight + Commons.Style.space(8)
+              radius: Commons.Style.cornerRadius
+              color: showAllMouse.containsMouse
+                ? Commons.Style.hoverFillFor(root.panelFg, root.accentColor)
+                : Commons.Style.normalFillFor(root.panelFg, root.accentColor)
+              borderSpec: Commons.Border.controlSpec("normal", root.panelFg, root.accentColor)
 
               Text {
                 id: showAllLabel
@@ -973,7 +986,7 @@ BarWidget {
                 text: strings.t("empty.showAll")
                 color: root.panelFg
                 font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
+                font.pixelSize: Commons.Style.font.caption
                 font.bold: true
               }
 
@@ -993,13 +1006,13 @@ BarWidget {
           id: agentsFlick
           visible: keyCatcher.shownAgents.length > 0
           width: parent.width
-          height: Math.min(Style.space(260), agentsCol.implicitHeight)
+          height: Math.min(Commons.Style.space(260), agentsCol.implicitHeight)
           contentWidth: width
           contentHeight: agentsCol.implicitHeight
           clip: true
           boundsBehavior: Flickable.StopAtBounds
 
-          WheelScroll {
+          Ui.WheelScroll {
             flickable: agentsFlick
             gate: scrollGate
           }
@@ -1007,12 +1020,12 @@ BarWidget {
           Column {
             id: agentsCol
             width: agentsFlick.width
-            spacing: Style.space(8)
+            spacing: Commons.Style.space(8)
 
             Repeater {
               model: keyCatcher.shownAgents
 
-              BorderSurface {
+              Ui.BorderSurface {
                 id: agentCard
                 required property var modelData
                 required property int index
@@ -1028,14 +1041,14 @@ BarWidget {
                 )
 
                 width: agentsCol.width
-                implicitHeight: cardCol.implicitHeight + Style.space(16)
-                radius: Style.cornerRadius
+                implicitHeight: cardCol.implicitHeight + Commons.Style.space(16)
+                radius: Commons.Style.cornerRadius
                 color: isSelected || cardMouse.containsMouse
-                  ? Style.hoverFillFor(root.panelFg, root.accentColor)
-                  : Style.normalFillFor(root.panelFg, root.accentColor)
+                  ? Commons.Style.hoverFillFor(root.panelFg, root.accentColor)
+                  : Commons.Style.normalFillFor(root.panelFg, root.accentColor)
                 borderSpec: isSelected
-                  ? Border.controlSpec("hover-cursor", root.panelFg, root.accentColor)
-                  : Border.controlSpec("normal", root.panelFg, root.accentColor)
+                  ? Commons.Border.controlSpec("hover-cursor", root.panelFg, root.accentColor)
+                  : Commons.Border.controlSpec("normal", root.panelFg, root.accentColor)
 
                 MouseArea {
                   id: cardMouse
@@ -1055,17 +1068,17 @@ BarWidget {
                   anchors.top: parent.top
                   anchors.left: parent.left
                   anchors.right: parent.right
-                  anchors.margins: Style.space(8)
-                  spacing: Style.space(6)
+                  anchors.margins: Commons.Style.space(8)
+                  spacing: Commons.Style.space(6)
 
                   // Header: live indicator + name + plan + status pill + chevron
                   Row {
                     width: parent.width
-                    spacing: Style.space(6)
+                    spacing: Commons.Style.space(6)
 
                     Rectangle {
                       id: liveDot
-                      width: Style.space(7)
+                      width: Commons.Style.space(7)
                       height: width
                       radius: width / 2
                       anchors.verticalCenter: parent.verticalCenter
@@ -1078,7 +1091,7 @@ BarWidget {
                       text: Model.plainText(agentCard.modelData.name || agentCard.modelData.id, 32)
                       color: root.panelFg
                       font.family: root.fontFamily
-                      font.pixelSize: Style.font.body
+                      font.pixelSize: Commons.Style.font.body
                       font.bold: true
                       anchors.verticalCenter: parent.verticalCenter
                     }
@@ -1090,16 +1103,16 @@ BarWidget {
                       text: Model.plainText(agentCard.modelData.tierLabel, 24)
                       color: root.panelDim
                       font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
+                      font.pixelSize: Commons.Style.font.caption
                       anchors.verticalCenter: parent.verticalCenter
                     }
 
                     Item {
                       width: Math.max(0, parent.width - liveDot.width - agentNameText.width
-                        - (tierText.visible ? tierText.width + Style.space(6) : 0)
+                        - (tierText.visible ? tierText.width + Commons.Style.space(6) : 0)
                         - statusPill.width
-                        - (chevronText.visible ? chevronText.width + Style.space(6) : 0)
-                        - Style.space(12))
+                        - (chevronText.visible ? chevronText.width + Commons.Style.space(6) : 0)
+                        - Commons.Style.space(12))
                       height: 1
                     }
 
@@ -1119,7 +1132,7 @@ BarWidget {
                       }
                       color: agentCard.modelData.running ? root.accentColor : root.panelDim
                       font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
+                      font.pixelSize: Commons.Style.font.caption
                       font.bold: agentCard.modelData.running
                     }
 
@@ -1131,7 +1144,7 @@ BarWidget {
                       text: agentCard.isExpanded ? "▾" : (Commons.I18n.rightToLeft ? "◂" : "▸")
                       color: root.panelDim
                       font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
+                      font.pixelSize: Commons.Style.font.caption
                     }
                   }
 
@@ -1139,7 +1152,7 @@ BarWidget {
                   Column {
                     visible: !!agentCard.modelData.dailyLimit || !!agentCard.modelData.weeklyLimit
                     width: parent.width
-                    spacing: Style.space(5)
+                    spacing: Commons.Style.space(5)
 
                     Repeater {
                       model: {
@@ -1157,7 +1170,7 @@ BarWidget {
                         required property var modelData
                         readonly property real frac: Model.clampFraction(modelData.limit.percent)
                         width: parent.width
-                        spacing: Style.space(2)
+                        spacing: Commons.Style.space(2)
 
                         Row {
                           width: parent.width
@@ -1167,7 +1180,7 @@ BarWidget {
                             text: modelData.kind + (modelData.limit.title && modelData.limit.title !== modelData.kind ? " (" + Model.plainText(modelData.limit.title, 20) + ")" : "")
                             color: root.panelDim
                             font.family: root.fontFamily
-                            font.pixelSize: Style.font.caption
+                            font.pixelSize: Commons.Style.font.caption
                             width: parent.width - limitRightText.implicitWidth
                             elide: Text.ElideRight
                           }
@@ -1183,14 +1196,14 @@ BarWidget {
                             }
                             color: root.barColorForPercent(frac)
                             font.family: root.fontFamily
-                            font.pixelSize: Style.font.caption
+                            font.pixelSize: Commons.Style.font.caption
                             font.bold: true
                           }
                         }
 
                         Rectangle {
                           width: parent.width
-                          height: Style.space(4)
+                          height: Commons.Style.space(4)
                           radius: height / 2
                           color: Qt.rgba(root.panelFg.r, root.panelFg.g, root.panelFg.b, 0.12)
 
@@ -1203,9 +1216,9 @@ BarWidget {
 
                             Behavior on width {
                               NumberAnimation {
-                                duration: Style.duration(180)
+                                duration: Commons.Style.duration(180)
                                 easing.type: Easing.Bezier
-                                easing.bezierCurve: Style.easeOut
+                                easing.bezierCurve: Commons.Style.easeOut
                               }
                             }
                           }
@@ -1217,7 +1230,7 @@ BarWidget {
                   // Daily & Weekly tokens + sessions line
                   Row {
                     width: parent.width
-                    spacing: Style.space(8)
+                    spacing: Commons.Style.space(8)
 
                     Text {
                       textFormat: Text.PlainText
@@ -1227,9 +1240,9 @@ BarWidget {
                         .arg(strings.tn("summary.sessionsCount", sess).arg(Commons.I18n.formatNumber(sess)))
                       color: root.panelFg
                       font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
+                      font.pixelSize: Commons.Style.font.caption
                       elide: Text.ElideRight
-                      width: Math.max(0, parent.width - weekTokLabel.implicitWidth - Style.space(8))
+                      width: Math.max(0, parent.width - weekTokLabel.implicitWidth - Commons.Style.space(8))
                     }
 
                     Text {
@@ -1238,7 +1251,7 @@ BarWidget {
                       text: strings.t("agent.weekLine").arg(Model.formatTokens(agentCard.modelData.weekTokens || 0, Commons.I18n.formatNumber))
                       color: root.panelDim
                       font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
+                      font.pixelSize: Commons.Style.font.caption
                     }
                   }
 
@@ -1250,7 +1263,7 @@ BarWidget {
                     elide: Text.ElideRight
                     color: root.panelDim
                     font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: Commons.Style.font.caption
                     text: {
                       var ag = agentCard.modelData
                       var parts = []
@@ -1275,10 +1288,10 @@ BarWidget {
                   Column {
                     visible: agentCard.isExpanded && agentCard.hasDetails
                     width: parent.width
-                    spacing: Style.space(4)
-                    topPadding: Style.space(2)
+                    spacing: Commons.Style.space(4)
+                    topPadding: Commons.Style.space(2)
 
-                    PanelSeparator {
+                    Ui.PanelSeparator {
                       foreground: root.panelFg
                       strength: 0.08
                     }
@@ -1291,7 +1304,7 @@ BarWidget {
                       elide: Text.ElideRight
                       color: root.panelDim
                       font.family: root.fontFamily
-                      font.pixelSize: Math.max(9, Style.font.caption - 1)
+                      font.pixelSize: Math.max(9, Commons.Style.font.caption - 1)
                       text: {
                         var s = agentCard.modelData.tokenSplit || ({})
                         return strings.t("agent.tokenSplit")
@@ -1314,7 +1327,7 @@ BarWidget {
                           text: Model.plainText(modelData.label || modelData.title, 32)
                           color: root.panelDim
                           font.family: root.fontFamily
-                          font.pixelSize: Math.max(9, Style.font.caption - 1)
+                          font.pixelSize: Math.max(9, Commons.Style.font.caption - 1)
                           width: parent.width - otherPctText.implicitWidth
                           elide: Text.ElideRight
                         }
@@ -1325,7 +1338,7 @@ BarWidget {
                           text: strings.t("summary.quotaShort").arg(Model.formatPercentValue(modelData.percent, undefined, Commons.I18n.formatNumber))
                           color: root.barColorForPercent(Model.clampFraction(modelData.percent))
                           font.family: root.fontFamily
-                          font.pixelSize: Math.max(9, Style.font.caption - 1)
+                          font.pixelSize: Math.max(9, Commons.Style.font.caption - 1)
                           font.bold: true
                         }
                       }
@@ -1344,7 +1357,7 @@ BarWidget {
                           text: Model.friendlyModelName(modelData.id)
                           color: root.panelDim
                           font.family: root.fontFamily
-                          font.pixelSize: Math.max(9, Style.font.caption - 1)
+                          font.pixelSize: Math.max(9, Commons.Style.font.caption - 1)
                           width: parent.width - modelTokText.implicitWidth
                           elide: Text.ElideRight
                         }
@@ -1362,7 +1375,7 @@ BarWidget {
                           }
                           color: root.panelFg
                           font.family: root.fontFamily
-                          font.pixelSize: Math.max(9, Style.font.caption - 1)
+                          font.pixelSize: Math.max(9, Commons.Style.font.caption - 1)
                         }
                       }
                     }
@@ -1371,15 +1384,15 @@ BarWidget {
                     Column {
                       visible: agentCard.isExpanded && Array.isArray(agentCard.modelData.accounts) && agentCard.modelData.accounts.length > 1
                       width: parent.width
-                      spacing: Style.space(2)
-                      topPadding: Style.space(2)
+                      spacing: Commons.Style.space(2)
+                      topPadding: Commons.Style.space(2)
 
                       Text {
                         textFormat: Text.PlainText
                         text: strings.t("agent.accountsHeader")
                         color: root.panelDim
                         font.family: root.fontFamily
-                        font.pixelSize: Math.max(9, Style.font.caption - 1)
+                        font.pixelSize: Math.max(9, Commons.Style.font.caption - 1)
                         font.bold: true
                       }
 
@@ -1395,7 +1408,7 @@ BarWidget {
                             text: (modelData.active ? "● " : "○ ") + Model.plainText(modelData.label, 28)
                             color: modelData.active ? root.panelFg : root.panelDim
                             font.family: root.fontFamily
-                            font.pixelSize: Math.max(9, Style.font.caption - 1)
+                            font.pixelSize: Math.max(9, Commons.Style.font.caption - 1)
                             width: parent.width - acctLimitText.implicitWidth
                             elide: Text.ElideRight
                           }
@@ -1415,7 +1428,7 @@ BarWidget {
                             }
                             color: root.panelDim
                             font.family: root.fontFamily
-                            font.pixelSize: Math.max(9, Style.font.caption - 1)
+                            font.pixelSize: Math.max(9, Commons.Style.font.caption - 1)
                           }
                         }
                       }

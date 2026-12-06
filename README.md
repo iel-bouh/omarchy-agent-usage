@@ -24,7 +24,7 @@ omarchy plugin add https://github.com/iel-bouh/omarchy-agent-usage.git --enable
 To pin to a specific release tag:
 
 ```bash
-git clone --branch v1.0.0 --depth 1 https://github.com/iel-bouh/omarchy-agent-usage.git \
+git clone --branch v1.0.1 --depth 1 https://github.com/iel-bouh/omarchy-agent-usage.git \
   ~/.config/omarchy/plugins/io.github.iel-bouh.agent-usage
 omarchy plugin validate ~/.config/omarchy/plugins/io.github.iel-bouh.agent-usage
 omarchy-shell shell rescanPlugins
